@@ -29,7 +29,11 @@ class Network;
 %parse-param { class Network * network }
 
 %code{
+#include <cerrno>
+#include <cfloat>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -57,6 +61,23 @@ static double stod(const std::string & str)
     return d;
 }
 #endif
+
+/* std::stod throws out_of_range whenever strtod sets ERANGE, which aborts the
+   whole parse. That happens on inputs real databases contain: CANdb++ writes
+   DBL_MAX with 15 significant digits (-1.79769313486232E+308), and rounding at
+   the 15th digit puts it just past DBL_MAX. Saturate to +-DBL_MAX rather than
+   failing the file; +-inf would be written back out as unparseable DBC.
+   Underflow leaves the subnormal or zero strtod returned, which is already the
+   closest representable value. */
+static double toDouble(const std::string & str)
+{
+    errno = 0;
+    double d = std::strtod(str.c_str(), nullptr);
+    if ((errno == ERANGE) && ((d == HUGE_VAL) || (d == -HUGE_VAL))) {
+        d = (d > 0) ? DBL_MAX : -DBL_MAX;
+    }
+    return d;
+}
 }
 
     // %destructor { delete($$); ($$) = nullptr; } <network>
@@ -235,9 +256,9 @@ signed_integer
         | UNSIGNED_INTEGER { $$ = std::stol($1); }
         ;
 double
-        : DOUBLE { $$ = std::stod($1); }
-        | SIGNED_INTEGER { $$ = std::stod($1); }
-        | UNSIGNED_INTEGER { $$ = std::stod($1); }
+        : DOUBLE { $$ = toDouble($1); }
+        | SIGNED_INTEGER { $$ = toDouble($1); }
+        | UNSIGNED_INTEGER { $$ = toDouble($1); }
         ;
 char_string
         : CHAR_STRING { $$ = $1; }
@@ -321,7 +342,11 @@ value_encoding_descriptions
         | value_encoding_descriptions value_encoding_description { $$ = $1; $$.insert($2); }
         ;
 value_encoding_description
-        : unsigned_integer char_string { $$ = std::make_pair($1, $2); }
+          /* Written on the raw tokens instead of unsigned_integer/signed_integer,
+             as those overlap on UNSIGNED_INTEGER and would conflict. Signed keys
+             occur for signed signals and are stored as two's complement. */
+        : UNSIGNED_INTEGER char_string { $$ = std::make_pair(static_cast<uint32_t>(std::stoul($1)), $2); }
+        | SIGNED_INTEGER char_string { $$ = std::make_pair(static_cast<uint32_t>(std::stol($1)), $2); }
         ;
 
     /* 8 Message Definitions */
@@ -752,7 +777,7 @@ attribute_default
                   attributeDefault.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attributeDefault.floatValue = std::stod($attribute_value);
+                  attributeDefault.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attributeDefault.stringValue = $attribute_value;
@@ -775,7 +800,7 @@ attribute_default
                   attributeDefault.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attributeDefault.floatValue = std::stod($attribute_value);
+                  attributeDefault.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attributeDefault.stringValue = $attribute_value;
@@ -812,7 +837,7 @@ attribute_value_for_object
                   attribute.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attribute.floatValue = std::stod($attribute_value);
+                  attribute.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attribute.stringValue = $attribute_value;
@@ -835,7 +860,7 @@ attribute_value_for_object
                   attribute.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attribute.floatValue = std::stod($attribute_value);
+                  attribute.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attribute.stringValue = $attribute_value;
@@ -858,7 +883,7 @@ attribute_value_for_object
                   attribute.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attribute.floatValue = std::stod($attribute_value);
+                  attribute.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attribute.stringValue = $attribute_value;
@@ -881,7 +906,7 @@ attribute_value_for_object
                   attribute.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attribute.floatValue = std::stod($attribute_value);
+                  attribute.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attribute.stringValue = $attribute_value;
@@ -904,7 +929,7 @@ attribute_value_for_object
                   attribute.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attribute.floatValue = std::stod($attribute_value);
+                  attribute.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attribute.stringValue = $attribute_value;
@@ -929,7 +954,7 @@ attribute_value_for_object
                   attributeRelation.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attributeRelation.floatValue = std::stod($attribute_value);
+                  attributeRelation.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attributeRelation.stringValue = $attribute_value;
@@ -954,7 +979,7 @@ attribute_value_for_object
                   attributeRelation.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attributeRelation.floatValue = std::stod($attribute_value);
+                  attributeRelation.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attributeRelation.stringValue = $attribute_value;
@@ -980,7 +1005,7 @@ attribute_value_for_object
                   attributeRelation.hexValue = std::stol($attribute_value);
                   break;
               case AttributeValueType::Type::Float:
-                  attributeRelation.floatValue = std::stod($attribute_value);
+                  attributeRelation.floatValue = toDouble($attribute_value);
                   break;
               case AttributeValueType::Type::String:
                   attributeRelation.stringValue = $attribute_value;
